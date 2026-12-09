@@ -153,7 +153,47 @@ T3 = [((201, 11, 233, 22), '결행시각', 7, 'c', None)]
 OPAQUE = {('DSN', 252): T252, ('DSN', 249): T249, ('DSN', 274): T274, ('DSN', 278): T278, ('DSN', 3): T3, ('CHR', 43): CHART, ('EVT', 263): INTRO1, ('EVT', 264): INTRO2}
 
 
+def caption(d, txt, cy, size=12):
+    """Small caption over an opaque picture without erasing it: white text, dark outline, blended per pixel
+    and mapped to the nearest existing palette colour (like a movie subtitle)."""
+    import numpy as np
+    n, w, h, pal, px = load(d)
+    F = ImageFont.truetype(os.path.join(ROOT, 'NanumSquareNeo-eHv.ttf'), size * 4)
+    l, t, r, b = F.getbbox(txt); W, H = r - l + 40, b - t + 40
+    big = Image.new('LA', (W, H), (0, 0)); dr = ImageDraw.Draw(big)
+    dr.text((20 - l, 20 - t), txt, font=F, fill=(255, 255), stroke_width=6, stroke_fill=(0, 255))
+    sm = np.asarray(big.resize((W // 4, H // 4), Image.LANCZOS)).astype(np.float32) / 255
+    sw, sh = W // 4, H // 4; x0 = (480 - sw) // 2; y0 = cy - sh // 2
+    P = np.array([c[:3] for c in pal], np.float32); cache = {}
+    for y in range(sh):
+        for x in range(sw):
+            a = sm[y, x, 1] * 0.92
+            if a < 0.03: continue
+            i = (y0 + y) * w + x0 + x
+            c = tuple(int(v) for v in P[px[i]] * (1 - a) + np.full(3, 255 * sm[y, x, 0]) * a)
+            if c not in cache: cache[c] = int(((P - c) ** 2).sum(1).argmin())
+            px[i] = cache[c]
+    return d[:12 + n * 4] + bytes(px) + d[12 + n * 4 + w * h:]
+
+
+def pic0(data, txt='워십거너 2 포터블', cy=128, size=11):
+    """XMB logo (PIC0.PNG, RGBA): small caption under the logo, original left as is."""
+    import io
+    im = Image.open(io.BytesIO(data)).convert('RGBA')
+    F = ImageFont.truetype(os.path.join(ROOT, 'NanumSquareNeo-eHv.ttf'), size * 4)
+    l, t, r, b = F.getbbox(txt); W, H = r - l + 40, b - t + 40
+    big = Image.new('RGBA', (W, H), (0, 0, 0, 0)); dr = ImageDraw.Draw(big)
+    dr.text((20 - l, 20 - t), txt, font=F, fill=(255, 255, 255, 255), stroke_width=6, stroke_fill=(20, 20, 20, 255))
+    sm = big.resize((W // 4, H // 4), Image.LANCZOS)
+    im.alpha_composite(sm, ((im.width - sm.width) // 2 - 6, cy - sm.height // 2))
+    return im
+
+
+OPAQUE_CAP = {('CHR', 17): ('워십거너 2 포터블', 165)}
+
+
 def build(kind, num, d):
+    if (kind, num) in OPAQUE_CAP: return caption(d, *OPAQUE_CAP[(kind, num)])
     if (kind, num) in OPAQUE: return opaque(d, OPAQUE[(kind, num)])
     jobs = [(r, t, a or maxalpha(d, r)) for r, t, a in TARGETS[(kind, num)]]
     return paint(d, jobs)
@@ -162,7 +202,7 @@ def build(kind, num, d):
 if __name__ == '__main__':
     import sys
     sys.path.insert(0, os.path.join(ROOT, 'work'))
-    for (k, i) in list(TARGETS) + list(OPAQUE):
+    for (k, i) in list(TARGETS) + list(OPAQUE) + list(OPAQUE_CAP):
         d = open(os.path.join(ROOT, 'work/unp/%s/%04d.lz' % (k, i)), 'rb').read()
         nd = build(k, i, d); assert len(nd) == len(d)
         n, w, h, pal, px = load(nd)

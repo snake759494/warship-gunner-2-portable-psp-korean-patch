@@ -60,7 +60,7 @@ I.replace('/PSP_GAME/USRDIR/MCB0.BLN', bytes(m))
 f = open('work/unp/CHR/0001.lz', 'rb').read()
 d = open(U + 'CHR.BIN', 'rb').read()
 import img
-crep = {i: lz.comp(img.build('CHR', i, open('work/unp/CHR/%04d.lz' % i, 'rb').read())) for (k, i) in list(img.TARGETS) + list(img.OPAQUE) if k == 'CHR'}
+crep = {i: lz.comp(img.build('CHR', i, open('work/unp/CHR/%04d.lz' % i, 'rb').read())) for (k, i) in list(img.TARGETS) + list(img.OPAQUE) + list(img.OPAQUE_CAP) if k == 'CHR'}
 if 'FONT' not in SKIP: crep[1] = lz.comp(mkfont.build(f, cmap))
 I.replace('/PSP_GAME/USRDIR/CHR.BIN', arc.repack(d, crep))
 
@@ -132,9 +132,21 @@ I.replace('/PSP_GAME/USRDIR/BEV.BIN', arc.repack(d, rep))
 import img
 for kind in ('EVT', 'DSN'):
     d = open(U + kind + '.BIN', 'rb').read(); rep = {}
-    for (k, i) in list(img.TARGETS) + list(img.OPAQUE):
+    for (k, i) in list(img.TARGETS) + list(img.OPAQUE) + list(img.OPAQUE_CAP):
         if k == kind: rep[i] = lz.comp(img.build(k, i, open('work/unp/%s/%04d.lz' % (k, i), 'rb').read()))
     I.replace('/PSP_GAME/USRDIR/%s.BIN' % kind, arc.repack(d, rep))
     print(kind, 'textures', len(rep))
+# ---- XMB: game title and logo caption
+import struct as _st, io as _io
+sfo = bytearray(I.read('/PSP_GAME/PARAM.SFO'))
+kt, dt, n = _st.unpack_from('<III', sfo, 8)
+for k in range(n):
+    q = 20 + 16 * k; ko, fmt, ln, mx, do = _st.unpack_from('<HHIII', sfo, q)
+    if sfo[kt + ko:sfo.index(b'\0', kt + ko)] == b'TITLE':
+        v = '워십거너 2 포터블'.encode('utf-8') + b'\0'; assert len(v) <= mx
+        sfo[dt + do:dt + do + mx] = v + b'\0' * (mx - len(v)); _st.pack_into('<I', sfo, q + 4, len(v))
+I.replace('/PSP_GAME/PARAM.SFO', bytes(sfo))
+pic = img.pic0(I.read('/PSP_GAME/PIC0.PNG')); b = _io.BytesIO(); pic.save(b, 'PNG', optimize=True)
+print('PIC0', I.replace('/PSP_GAME/PIC0.PNG', b.getvalue()))
 I.close()
 print('done', DST)
